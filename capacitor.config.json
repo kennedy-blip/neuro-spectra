@@ -1,0 +1,26 @@
+{
+  "appId": "com.neurospectra.clinical",
+  "appName": "NEURO-SPECTRA",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false,
+    "minWebViewVersion": 60
+  },
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 900,
+      "backgroundColor": "#060b16",
+      "androidSplashResourceName": "splash",
+      "showSpinner": false
+    },
+    "NeuroPupilFlashCamera": { "targetFps": 60, "torchImpulseMs": 200 },
+    "NeuroVestibularSpeech": { "imuHz": 200, "audioSampleRate": 48000 }
+  }
+}

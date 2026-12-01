@@ -1,0 +1,24 @@
+[package]
+name = "neuro-spectra-core"
+version = "34.0.0"
+edition = "2021"
+rust-version = "1.75"
+description = "NEURO-SPECTRA clinical biophysics kernels — cortical spreading depression, CGRP RK4 pharmacokinetics, otoconia Stokes settling and pupillary reflex fitting."
+license = "MIT"
+repository = "https://github.com/kennedy-blip/neuro-spectra"
+
+[lib]
+name = "neuro_spectra_core"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

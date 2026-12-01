@@ -1,0 +1,147 @@
+name: Build & bundle Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'android/**'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - '.github/workflows/build-and-bundle-apk.yml'
+  workflow_dispatch:
+  release:
+    types: [published]
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  web-build:
+    name: Web bundle (Vue → dist)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript-free audit
+        run: |
+          set -euo pipefail
+          hits=$(find . -path ./node_modules -prune -o \
+            \( -name '*.ts' -o -name '*.tsx' -o -name 'tsconfig.json' \) -print | wc -l)
+          echo "TypeScript artifacts found: $hits"
+          test "$hits" -eq 0
+          ! grep -rn 'lang="ts"' src || (echo 'lang="ts" found in an SFC' && exit 1)
+
+      - name: Unit + component tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+          retention-days: 7
+
+  apk:
+    name: Capacitor → APK
+    needs: web-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Install Capacitor CLI
+        run: npm install --no-save @capacitor/cli@6 @capacitor/android@6 @capacitor/core@6
+
+      - name: Add Android platform
+        run: |
+          if [ ! -d android/app/src/main/java/com/neurospectra/clinical/plugins ]; then
+            echo "Plugin sources missing" && exit 1
+          fi
+          npx cap add android || true
+          npx cap sync android
+
+      - name: Copy custom Java plugins into the Capacitor project
+        run: |
+          mkdir -p android/app/src/main/java/com/neurospectra/clinical/plugins
+          cp android/app/src/main/java/com/neurospectra/clinical/plugins/*.java \
+             android/app/src/main/java/com/neurospectra/clinical/plugins/ 2>/dev/null || true
+          find android -name 'NeuroPupilFlashCameraPlugin.java' -o -name 'NeuroVestibularSpeechPlugin.java'
+
+      - name: Assemble release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+
+      - name: Seal the artifact
+        id: seal
+        run: |
+          set -euo pipefail
+          APK=$(find android -name '*-release*.apk' | head -n 1)
+          test -n "$APK"
+          mkdir -p public/releases
+          TARGET=public/releases/neuro-spectra-v34.0.0.apk
+          cp "$APK" "$TARGET"
+          SHA=$(sha256sum "$TARGET" | cut -d' ' -f1)
+          SIZE=$(stat -c%s "$TARGET")
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          printf '{\n  "file": "neuro-spectra-v34.0.0.apk",\n  "sha256": "%s",\n  "bytes": %s,\n  "versionName": "34.0.0-polyglot",\n  "versionCode": 34000,\n  "builtAt": "%s",\n  "commit": "%s"\n}\n' \
+            "$SHA" "$SIZE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$GITHUB_SHA" \
+            > public/releases/apk-integrity.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neuro-spectra-apk
+          path: |
+            public/releases/neuro-spectra-v34.0.0.apk
+            public/releases/apk-integrity.json
+          retention-days: 30
+
+      - name: Attach to the GitHub release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: public/releases/neuro-spectra-v34.0.0.apk
+
+      - name: Publish APK to the site
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name 'neuro-spectra-bot'
+          git config user.email 'bot@neurospectra.local'
+          git add public/releases/neuro-spectra-v34.0.0.apk public/releases/apk-integrity.json
+          git diff --cached --quiet || git commit -m "chore(release): APK v34.0.0 sha256 ${{ steps.seal.outputs.sha }}"
+          git push
