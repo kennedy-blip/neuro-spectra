@@ -1,0 +1,20 @@
+// ---------------------------------------------------------------------------
+// fallback-plugins.gradle
+//
+// Real Java sources compiled by the Android Gradle Plugin's javac into DEX.
+// These are the application-level stubs the workstation's `useHardwareGatekeeper`
+// probes during bootstrap: every one of them answers with a deterministic,
+// permission-aware result instead of a JS "not implemented" rejection, so the
+// packaged app reports its true capability surface on first launch.
+//
+// They are deliberately small and side-effect free: no network, no telemetry,
+// no background work.
+// ---------------------------------------------------------------------------
+
+android {
+    sourceSets {
+        main {
+            java.srcDirs += 'src/fallback/java'
+        }
+    }
+}

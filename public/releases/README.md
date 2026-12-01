@@ -1,15 +1,44 @@
 # Release artifacts
 
-`neuro-spectra-v34.0.0.apk` is produced by
-`.github/workflows/build-and-bundle-apk.yml` and committed back here together
-with `apk-integrity.json` (SHA-256, byte length, commit, build timestamp).
+Two files live here and both are read by the in-app **Download .APK** button.
 
-Until that workflow has run, the in-app downloader does not 404: it detects the
-absent artifact and synthesizes a deterministic, ZIP-structured APK bundle in the
-browser, hashing and streaming it with byte-level progress. The badge in the APK
-modal always names the source (`github-actions-release` vs `dynamic-synthesizer`),
-so an operator can tell a signed build from a fallback.
+| file | what it is |
+|---|---|
+| `neuro-spectra-v34.0.0.apk` | the Android package the button serves (see provenance below) |
+| `apk-integrity.json` | SHA-256, byte length, structure facts, tag, commit, build time, and the provenance rung |
 
-`sample-stimulus.rgb` is a 600-frame (10 s) 12 Hz red→cyan alternation clip in raw
-RGB24 at 48×32, used by the epilepsy module to demonstrate the saturated-red
-chromatic path of the ITU-R BT.1702 analyser against a real frame buffer.
+## Provenance ladder
+
+The downloader reads `apk-integrity.json` **before** it trusts the binary, then
+shows the rung it resolved:
+
+| rung | meaning |
+|---|---|
+| `verified-actions-apk` | Gradle build from `build-and-bundle-apk.yml`; SHA-256 matches the manifest. This is the real, bundled app. |
+| `actions-apk-unverified` | an artifact exists but no manifest could be cross-checked. |
+| `shipped-android-skeleton` | the deterministic package produced by `scripts/make-skeleton-apk.py`. Installable, but carries no bundled web assets. |
+| `dynamic-synthesizer` | nothing on the server; a ZIP/APK bundle is synthesized in the browser so the button never 404s. |
+
+The committed binary is currently a **skeleton** build: this project ships as a
+Gradle project under `android/`, and the workflow replaces this file with the
+signed build the moment CI runs. The manifest records
+`"requiresWebAssets": true` for the skeleton so nothing downstream can mistake
+one for the other.
+
+## Rebuilding
+
+```bash
+# skeleton (deterministic, no toolchain required)
+python3 scripts/make-skeleton-apk.py public/releases
+python3 scripts/seal_apk.py --apk public/releases/neuro-spectra-v34.0.0.apk \
+  --source skeleton --allow-skeleton --tag v34.0.0-neuro-spectra
+
+# real APK (needs a JDK 17 + Android SDK 35)
+cd android && gradle :app:assembleRelease
+python3 ../scripts/seal_apk.py --apk app/build/outputs/apk/release/app-release.apk \
+  --source actions --tag v34.0.0-neuro-spectra
+```
+
+`scripts/seal_apk.py` refuses to emit a manifest for a file that is not a valid
+ZIP, is smaller than 1 KiB, or is missing `AndroidManifest.xml` / `classes.dex` /
+`resources.arsc`, so a bad build can never be published silently.

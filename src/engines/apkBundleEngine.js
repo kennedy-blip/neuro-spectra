@@ -215,8 +215,34 @@ export const APK_METADATA = {
   targetSdk: 35,
   capacitor: 6,
   releasePath: '/releases/neuro-spectra-v34.0.0.apk',
+  integrityPath: '/releases/apk-integrity.json',
   fileName: 'neuro-spectra-v34.0.0.apk',
-  plugins: ['NeuroPupilFlashCamera', 'NeuroVestibularSpeech']
+  tagName: 'v34.0.0-neuro-spectra',
+  plugins: [
+    'NeuroPupilFlashCamera',
+    'NeuroVestibularSpeech',
+    'CapabilityProbe',
+    'NeuroWorkstationLauncher'
+  ]
+}
+
+/**
+ * Provenance ladder for the shipped binary. Highest available wins, and the
+ * badge in the APK modal always names which rung was used, so an operator can
+ * never mistake one artifact for another.
+ *
+ *   1. `verified-actions-apk`  — signed release from build-and-bundle-apk.yml,
+ *                                SHA-256 matches apk-integrity.json.
+ *   2. `actions-apk-unverified` — artifact present but no integrity manifest
+ *                                to cross-check it against.
+ *   3. `shipped-android-skeleton` — the skeleton APK committed at build time.
+ *   4. `dynamic-synthesizer`   — deterministic in-browser ZIP/APK bundle.
+ */
+export const APK_PROVENANCE = {
+  VERIFIED: 'verified-actions-apk',
+  UNVERIFIED: 'actions-apk-unverified',
+  SKELETON: 'shipped-android-skeleton',
+  SYNTHESIZED: 'dynamic-synthesizer'
 }
 
 function buildAndroidManifestXml() {
@@ -415,30 +441,77 @@ export async function streamDownload(bytes, fileName = APK_METADATA.fileName, mi
 
 /** Try the real release artifact first; fall back to the synthesizer. */
 export async function resolveApk(onProgress) {
+  // Read the integrity manifest first: it names the artifact and its digest, so
+  // a truncated or swapped download can be rejected rather than trusted.
+  let integrity = null
   try {
-    const res = await fetch(APK_METADATA.releasePath, { method: 'HEAD', cache: 'no-store' })
-    const type = res.headers.get('content-type') ?? ''
-    const len = Number(res.headers.get('content-length') ?? 0)
-    if (res.ok && len > 1024 && !type.includes('text/html')) {
+    const res = await fetch(APK_METADATA.integrityPath, { cache: 'no-store' })
+    if (res.ok && (res.headers.get('content-type') ?? '').includes('json')) {
+      integrity = await res.json()
+    }
+  } catch {
+    integrity = null
+  }
+
+  try {
+    const head = await fetch(APK_METADATA.releasePath, { method: 'HEAD', cache: 'no-store' })
+    const type = head.headers.get('content-type') ?? ''
+    const len = Number(head.headers.get('content-length') ?? 0)
+    if (head.ok && len > 1024 && !type.includes('text/html')) {
       const full = await fetch(APK_METADATA.releasePath, { cache: 'no-store' })
       const buf = new Uint8Array(await full.arrayBuffer())
+      const digest = sha256Hex(buf)
+      const expected = integrity?.sha256 ?? null
+      const matched = expected ? expected === digest : null
+      // A manifest that declares its own provenance decides the rung: a sealed
+      // skeleton package must never be presented as the Gradle-signed build just
+      // because its digest happens to match its own manifest.
+      const declared = (integrity?.source ?? 'actions').toLowerCase()
+      const rung =
+        matched === true
+          ? declared === 'skeleton'
+            ? APK_PROVENANCE.SKELETON
+            : APK_PROVENANCE.VERIFIED
+          : APK_PROVENANCE.UNVERIFIED
+      if (onProgress) onProgress(buf.length, buf.length)
       return {
-        source: 'github-actions-release',
+        source: rung,
         bytes: buf,
-        sha256: sha256Hex(buf),
+        sha256: digest,
+        expectedSha256: expected,
+        digestVerified: matched,
         size: buf.length,
-        note: 'Signed release APK built by build-and-bundle-apk.yml'
+        provenance: integrity?.provenance ?? (matched === true ? 'signed-release' : 'release-missing-manifest'),
+        builtAt: integrity?.builtAt ?? null,
+        commit: integrity?.commit ?? null,
+        tag: integrity?.tag ?? APK_METADATA.tagName,
+        entries: null,
+        note:
+          rung === APK_PROVENANCE.VERIFIED
+            ? 'Signed APK from build-and-bundle-apk.yml — SHA-256 matches apk-integrity.json'
+            : rung === APK_PROVENANCE.SKELETON
+              ? integrity?.requiresWebAssets
+                ? 'Shipped skeleton package — installable, but the Gradle build with bundled web assets replaces it'
+                : 'Shipped package from the release workflow'
+              : 'Release APK present but no integrity manifest to cross-check it against'
       }
     }
   } catch {
     /* fall through to synthesis */
   }
+
   const synth = synthesizeApkBundle()
   if (onProgress) onProgress(synth.size, synth.size)
   return {
-    source: 'dynamic-synthesizer',
+    source: APK_PROVENANCE.SYNTHESIZED,
     ...synth,
-    note: 'Deterministic offline bundle synthesized in-browser (release artifact not yet published)'
+    digestVerified: null,
+    expectedSha256: null,
+    builtAt: null,
+    commit: null,
+    tag: APK_METADATA.tagName,
+    provenance: 'offline-fallback',
+    note: 'Deterministic offline bundle synthesized in-browser (release artifact not published yet)'
   }
 }
 

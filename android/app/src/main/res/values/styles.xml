@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:background">@color/neuro_bg</item>
+        <item name="android:statusBarColor">@color/neuro_bg</item>
+        <item name="android:navigationBarColor">@color/neuro_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="AppTheme.NoActionBarLaunch" parent="AppTheme">
+        <item name="android:windowBackground">@color/neuro_bg</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

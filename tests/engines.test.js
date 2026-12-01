@@ -213,3 +213,39 @@ describe('Module 5 · spatial grating path', () => {
     expect(a.spatialViolation).toBe(false)
   })
 })
+
+describe('Android artifact · provenance ladder', () => {
+  it('the shipped package is a well-formed ZIP with the required Android entries', async () => {
+    const { readFileSync } = await import('node:fs')
+    const bytes = readFileSync('public/releases/neuro-spectra-v34.0.0.apk')
+    expect(bytes.subarray(0, 2).toString('latin1')).toBe('PK')
+    const text = bytes.toString('latin1')
+    for (const entry of ['AndroidManifest.xml', 'classes.dex', 'resources.arsc']) {
+      expect(text.includes(entry), `missing ${entry}`).toBe(true)
+    }
+  })
+
+  it('the integrity manifest matches the shipped bytes', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { sha256Hex } = await import('../src/engines/apkBundleEngine.js')
+    const bytes = new Uint8Array(readFileSync('public/releases/neuro-spectra-v34.0.0.apk'))
+    const manifest = JSON.parse(readFileSync('public/releases/apk-integrity.json', 'utf8'))
+    expect(manifest.sha256).toBe(sha256Hex(bytes))
+    expect(manifest.bytes).toBe(bytes.length)
+    expect(manifest.packageId).toBe('com.neurospectra.clinical')
+    expect(manifest.versionCode).toBe(34000)
+    expect(manifest.source).toMatch(/^(actions|skeleton)$/)
+    expect(manifest.structure.containsManifest).toBe(true)
+    expect(manifest.structure.containsClassesDex).toBe(true)
+    // A skeleton build has no bundled web assets — the provenance flag says so.
+    expect(typeof manifest.requiresWebAssets).toBe('boolean')
+  })
+
+  it('the provenance ladder is ordered from strongest to weakest', async () => {
+    const { APK_PROVENANCE, APK_METADATA } = await import('../src/engines/apkBundleEngine.js')
+    expect(Object.keys(APK_PROVENANCE)).toEqual(['VERIFIED', 'UNVERIFIED', 'SKELETON', 'SYNTHESIZED'])
+    expect(APK_METADATA.tagName).toBe('v34.0.0-neuro-spectra')
+    expect(APK_METADATA.plugins).toContain('CapabilityProbe')
+    expect(APK_METADATA.plugins).toContain('NeuroWorkstationLauncher')
+  })
+})

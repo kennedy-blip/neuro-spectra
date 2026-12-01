@@ -16,7 +16,8 @@ import {
   resolveApk,
   streamDownload,
   synthesizeApkBundle,
-  sha256Hex
+  sha256Hex,
+  APK_PROVENANCE
 } from '../engines/apkBundleEngine.js'
 
 defineEmits(['close'])
@@ -35,6 +36,28 @@ const shaCopied = ref(false)
 const installUrl = computed(() =>
   typeof window !== 'undefined' ? `${window.location.origin}${APK_METADATA.releasePath}` : APK_METADATA.releasePath
 )
+const integrityUrl = computed(() =>
+  typeof window !== 'undefined' ? `${window.location.origin}${APK_METADATA.integrityPath}` : APK_METADATA.integrityPath
+)
+const releaseUrl = computed(() => `https://github.com/kennedy-blip/neuro-spectra/releases/tag/${APK_METADATA.tagName}`)
+const provenanceLabel = (src) =>
+  src === APK_PROVENANCE.VERIFIED
+    ? 'SIGNED · SHA-256 VERIFIED'
+    : src === APK_PROVENANCE.UNVERIFIED
+      ? 'SIGNED · NO MANIFEST'
+      : src === APK_PROVENANCE.SKELETON
+        ? 'SKELETON BUILD'
+        : src === APK_PROVENANCE.SYNTHESIZED
+          ? 'IN-BROWSER FALLBACK'
+          : 'NOT YET RESOLVED'
+const provenanceTone = (src) =>
+  src === APK_PROVENANCE.VERIFIED
+    ? 'chip-ok'
+    : src === APK_PROVENANCE.UNVERIFIED || src === APK_PROVENANCE.SKELETON
+      ? 'chip-warn'
+      : src === APK_PROVENANCE.SYNTHESIZED
+        ? 'chip-crit'
+        : 'chip'
 const qr = computed(() => {
   try {
     return qrSvgMarkup(installUrl.value, { moduleSize: 4, quietZone: 3 })
@@ -146,6 +169,32 @@ onMounted(() => {
               <div class="kv"><span class="dim tiny">Bridge</span><strong class="mono small">Capacitor {{ APK_METADATA.capacitor }}</strong></div>
               <div class="kv"><span class="dim tiny">Plugins</span><strong class="mono small">{{ APK_METADATA.plugins.join(' + ') }}</strong></div>
               <div class="kv"><span class="dim tiny">Size</span><strong class="mono small">{{ sizeMb }} KB</strong></div>
+              <div class="kv"><span class="dim tiny">Release tag</span><strong class="mono small">{{ APK_METADATA.tagName }}</strong></div>
+            </div>
+
+            <div class="glass-panel">
+              <p class="eyebrow" style="margin-bottom: 5px">Artifact provenance</p>
+              <span class="chip" :class="provenanceTone(artifact?.source)">
+                <i class="chip-dot"></i>{{ provenanceLabel(artifact?.source) }}
+              </span>
+              <div class="kv" style="margin-top: 5px">
+                <span class="dim tiny">Digest check</span>
+                <strong class="mono small">
+                  {{ artifact?.digestVerified === true ? 'MATCH' : artifact?.digestVerified === false ? 'MISMATCH' : 'n/a' }}
+                </strong>
+              </div>
+              <div v-if="artifact?.commit" class="kv">
+                <span class="dim tiny">Commit</span><strong class="mono tiny">{{ artifact.commit.slice(0, 12) }}</strong>
+              </div>
+              <div v-if="artifact?.builtAt" class="kv">
+                <span class="dim tiny">Built</span><strong class="mono tiny">{{ artifact.builtAt }}</strong>
+              </div>
+              <a class="tiny mono release-link" :href="releaseUrl" target="_blank" rel="noopener noreferrer">
+                GitHub release · {{ APK_METADATA.tagName }} ↗
+              </a>
+              <p class="tiny dim" style="margin-top: 5px">
+                Integrity manifest: <span class="mono">{{ APK_METADATA.integrityPath }}</span>
+              </p>
             </div>
 
             <div class="glass-panel">
@@ -153,7 +202,7 @@ onMounted(() => {
               <p class="hash mono" :class="{ empty: !artifact }">{{ artifact?.sha256 ?? 'computed at seal time' }}</p>
               <div class="row gap-2 wrap" style="margin-top: 6px">
                 <button class="btn btn-sm" :disabled="!artifact" @click="copySha">{{ shaCopied ? '✓ Copied' : 'Copy hash' }}</button>
-                <span class="chip" :class="artifact?.source === 'github-actions-release' ? 'chip-ok' : 'chip-warn'">
+                <span class="chip" :class="provenanceTone(artifact?.source)">
                   {{ artifact?.source ?? 'awaiting download' }}
                 </span>
               </div>
@@ -203,7 +252,9 @@ onMounted(() => {
       <div class="modal-foot">
         <div class="row gap-2 wrap">
           <button class="btn btn-sm" @click="inspectBundle">Inspect bundle</button>
-          <span class="tiny dim">Action: .github/workflows/build-and-bundle-apk.yml → public{{ APK_METADATA.releasePath }}</span>
+          <span class="tiny dim">
+            .github/workflows/build-and-bundle-apk.yml → public{{ APK_METADATA.releasePath }} + apk-integrity.json
+          </span>
         </div>
         <button class="btn btn-primary" :disabled="phase === 'resolving' || phase === 'streaming'" @click="download">
           {{ phase === 'resolving' ? 'Resolving…' : phase === 'streaming' ? `Streaming ${progressPercent.toFixed(0)} %` : '⬇ Download .APK' }}
@@ -243,4 +294,15 @@ onMounted(() => {
 @media (max-width: 900px) {
   .grid-apk { grid-template-columns: minmax(0, 1fr); }
 }
+</style>
+
+<style scoped>
+.release-link {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--accent-cyan);
+  text-decoration: none;
+  border-bottom: 1px dotted color-mix(in srgb, var(--accent-cyan) 55%, transparent);
+}
+.release-link:hover { color: var(--accent-violet); }
 </style>
