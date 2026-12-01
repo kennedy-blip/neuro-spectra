@@ -33,6 +33,9 @@ npm run preview  # http://0.0.0.0:4173
 Deploy on Vercel with no extra configuration: `vercel.json` pins the Vite build,
 the SPA rewrite, the APK content type and the Go serverless function.
 
+**Live:** https://neuro-spectra-eight.vercel.app ·
+**Release:** https://github.com/kennedy-blip/neuro-spectra/releases/tag/v34.0.0-neuro-spectra
+
 ## Architecture
 
 ```
@@ -106,12 +109,24 @@ dead end. `Esc` closes modals, `1`–`5` switch modules.
 ## Android delivery
 
 `/releases/neuro-spectra-v34.0.0.apk` is served with the correct MIME type by
-`vercel.json`. If the release artifact has not been published yet, the download
-never 404s: `apkBundleEngine.js` synthesizes a valid ZIP-structured APK bundle
-in-browser, reports its SHA-256 next to an inline SVG QR code, and streams it
-with byte-level progress. `.github/workflows/build-and-bundle-apk.yml` builds the
-signed artifact, writes `public/releases/apk-integrity.json`, and commits both
-back to `main`.
+`vercel.json`, next to `apk-integrity.json`.
+
+The download button reads the **integrity manifest before it trusts the binary**
+and shows which of four provenance rungs it resolved:
+
+| rung | meaning |
+|---|---|
+| `verified-actions-apk` | Gradle build from `build-and-bundle-apk.yml`; SHA-256 matches the manifest |
+| `actions-apk-unverified` | artifact present but no manifest to cross-check |
+| `shipped-android-skeleton` | the deterministic package in this repo (`scripts/make-skeleton-apk.py`) |
+| `dynamic-synthesizer` | nothing on the server — a bundle is synthesized in-browser, so the button never 404s |
+
+`android/` is a complete Gradle project (four plugins, adaptive icon, manifest,
+themes). `.github/workflows/build-and-bundle-apk.yml` runs verify → build →
+seal → publish on every `v*` tag, producing the signed APK and replacing the
+committed skeleton. `scripts/seal_apk.py` refuses to write a manifest for a file
+that is not a valid ZIP or is missing `AndroidManifest.xml`, `classes.dex` or
+`resources.arsc`, so a bad build can never be published silently.
 
 ## Licence
 
