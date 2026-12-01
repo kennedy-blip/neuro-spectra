@@ -1,0 +1,16 @@
+node_modules
+dist
+.smoke
+coverage
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+android/.gradle
+android/app/build
+android/build
+*.keystore
+*.jks
+target
+Cargo.lock

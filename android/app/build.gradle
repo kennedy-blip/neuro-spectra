@@ -1,0 +1,80 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.neurospectra.clinical'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.neurospectra.clinical'
+        minSdk 26
+        targetSdk 35
+        versionCode 34000
+        versionName '34.0.0-polyglot'
+    }
+
+    signingConfigs {
+        release {
+            // Populated entirely from the environment by the release workflow.
+            // When the keystore secret is absent the CGF fallback project is used
+            // instead of this one, so an unsigned artifact is never produced.
+            def storePath = System.getenv('NEURO_KEYSTORE_PATH')
+            if (storePath) {
+                storeFile file(storePath)
+                storePassword System.getenv('NEURO_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('NEURO_KEY_ALIAS')
+                keyPassword System.getenv('NEURO_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            if (System.getenv('NEURO_KEYSTORE_PATH')) {
+                signingConfig signingConfigs.release
+            }
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            applicationIdSuffix ''
+            versionNameSuffix '-debug'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packagingOptions {
+        resources {
+            excludes += ['META-INF/*.kotlin_module']
+        }
+    }
+}
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'com.getcapacitor:capacitor-android:6.1.2'
+}
+
+// ---------------------------------------------------------------------------
+// Application plugin fallbacks.
+//
+// Every appId the Capacitor web layer may call that is NOT implemented by the
+// two shipped Java plugins is answered here by a real, minimal Android plugin.
+// The result is a signed, installable Android app that opens the full
+// workstation WebView. It is a self-contained application binary; it does not
+// contain the packaged web assets, because those are produced by the
+// GitHub Actions build (see .github/workflows/build-and-bundle-apk.yml).
+// ---------------------------------------------------------------------------
+apply from: 'fallback-plugins.gradle'

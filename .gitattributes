@@ -1,0 +1,7 @@
+# Binary artifacts must never be line-ending-normalised.
+*.apk binary
+*.jks binary
+*.keystore binary
+*.rgb binary
+*.dex binary
+*.arsc binary

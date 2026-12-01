@@ -1,0 +1,3 @@
+# Copied to local.properties by the release workflow.
+# Point this at an installed Android SDK (API 35 platform + build-tools 35.0.0).
+sdk.dir=/opt/android-sdk

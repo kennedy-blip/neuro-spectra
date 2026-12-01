@@ -1,0 +1,24 @@
+{
+  "name": "neuro-spectra",
+  "private": true,
+  "version": "34.0.0-polyglot",
+  "type": "module",
+  "description": "NEURO-SPECTRA \u2014 Clinical Neurology Workstation: WebGL2 quantitative pupillometry, 3D IMU BPPV Epley coach, stroke/dysarthria triage, migraine CSD RK4, epilepsy flash scanner & neuro quote auditor.",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "@vue/test-utils": "^2.6.0",
+    "jsdom": "^31.0.1",
+    "vite": "^6.0.7",
+    "vitest": "^5.1.2"
+  }
+}

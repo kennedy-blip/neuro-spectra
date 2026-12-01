@@ -1,0 +1,34 @@
+{
+  "schema": "neuro-spectra.apk.integrity/v2",
+  "file": "neuro-spectra-v34.0.0.apk",
+  "sha256": "96c6310f6b22ef34fc4ba82fa8aa5017be2fe32cb73aaea246186e23a99903c9",
+  "bytes": 2004,
+  "versionName": "34.0.0-polyglot",
+  "versionCode": 34000,
+  "packageId": "com.neurospectra.clinical",
+  "tag": "v34.0.0-neuro-spectra",
+  "source": "skeleton",
+  "provenance": "skeleton-package",
+  "commit": null,
+  "runId": null,
+  "runUrl": null,
+  "builtAt": "2026-12-01T03:27:39Z",
+  "structure": {
+    "entries": 6,
+    "containsClassesDex": true,
+    "containsManifest": true,
+    "containsResources": true,
+    "containsWebAssets": false,
+    "dexCount": 1,
+    "bytes": 2004
+  },
+  "entries": [
+    "AndroidManifest.xml",
+    "assets/capacitor.config.json",
+    "assets/neuro-spectra-manifest.json",
+    "classes.dex",
+    "res/values/strings.xml",
+    "resources.arsc"
+  ],
+  "requiresWebAssets": true
+}

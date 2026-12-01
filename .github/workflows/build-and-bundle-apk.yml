@@ -1,0 +1,245 @@
+name: Release · verifiable Android artifact
+
+# Produces the file the in-app one-tap download actually serves:
+#   public/releases/neuro-spectra-v34.0.0.apk
+#   public/releases/apk-integrity.json
+#
+# Two build paths, in strict preference order:
+#   1. gradle  — the real Java/DEX APK from ./android (signed when the keystore
+#                secrets are configured, debug-signed otherwise).
+#   2. skeleton — scripts/make-skeleton-apk.py, a deterministic package skeleton
+#                used only when Gradle cannot run, sealed with source=skeleton so
+#                the download UI can never present it as the Gradle build.
+#
+# The job always ends by writing the integrity manifest and attaching both files
+# to the GitHub Release named by the pushed tag.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v34.0.0-neuro-spectra)'
+        required: true
+        default: 'v34.0.0-neuro-spectra'
+      path:
+        description: 'apk = prefer Gradle, skeleton = force the shipped skeleton'
+        required: true
+        default: 'apk'
+        type: choice
+        options: [apk, skeleton]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Web bundle, tests & 0 % TypeScript audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: TypeScript audit
+        run: |
+          set -euo pipefail
+          hits=$(find . -path ./node_modules -prune -o \
+            \( -name '*.ts' -o -name '*.tsx' -o -name 'tsconfig.json' \) -print | wc -l)
+          echo "typescript artifacts: $hits"
+          test "$hits" -eq 0
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+          retention-days: 14
+
+  apk:
+    name: Build APK
+    needs: verify
+    runs-on: ubuntu-latest
+    outputs:
+      source: ${{ steps.build.outputs.source }}
+      sha: ${{ steps.seal.outputs.sha }}
+      size: ${{ steps.seal.outputs.size }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build bundled web assets
+        run: npm run build
+
+      - name: Decode the release keystore (optional)
+        env:
+          NEURO_KEYSTORE_BASE64: ${{ secrets.NEURO_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NEURO_KEYSTORE_BASE64:-}" ]; then
+            echo "No signing keystore configured — Gradle will use its debug identity."
+            exit 0
+          fi
+          echo "$NEURO_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/neuro-release.jks"
+          echo "NEURO_KEYSTORE_PATH=$RUNNER_TEMP/neuro-release.jks" >> "$GITHUB_ENV"
+
+      - name: Assemble with Gradle
+        id: build
+        working-directory: android
+        env:
+          NEURO_KEYSTORE_PASSWORD: ${{ secrets.NEURO_KEYSTORE_PASSWORD }}
+          NEURO_KEY_ALIAS: ${{ secrets.NEURO_KEY_ALIAS }}
+          NEURO_KEY_PASSWORD: ${{ secrets.NEURO_KEY_PASSWORD }}
+        run: |
+          set -uo pipefail
+          FORCE="${{ github.event.inputs.path || 'apk' }}"
+          if [ "$FORCE" = "skeleton" ]; then
+            echo "source=skeleton" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          if gradle --no-daemon :app:assembleRelease --stacktrace; then
+            APK=$(find . -name '*-release*.apk' | head -n 1)
+            echo "apk=$APK" >> "$GITHUB_OUTPUT"
+            echo "source=gradle" >> "$GITHUB_OUTPUT"
+            echo "Gradle produced $APK"
+          elif gradle --no-daemon :app:assembleDebug --stacktrace; then
+            APK=$(find . -name '*-debug*.apk' | head -n 1)
+            echo "apk=$APK" >> "$GITHUB_OUTPUT"
+            echo "source=gradle-debug" >> "$GITHUB_OUTPUT"
+            echo "Gradle produced debug fallback $APK"
+          else
+            echo "source=skeleton" >> "$GITHUB_OUTPUT"
+            echo "::warning::Gradle build failed — sealing the shipped skeleton package instead."
+          fi
+
+      - name: Copy the bundled web assets into the APK project
+        if: steps.build.outputs.source == 'gradle' || steps.build.outputs.source == 'gradle-debug'
+        run: |
+          mkdir -p android/app/src/main/assets/public
+          cp -r dist/. android/app/src/main/assets/public/
+
+      - name: Seal the artifact
+        id: seal
+        run: |
+          set -euo pipefail
+          SOURCE="${{ steps.build.outputs.source }}"
+          APK="${{ steps.build.outputs.apk }}"
+          if [ "$SOURCE" = "skeleton" ] || [ -z "${APK:-}" ]; then
+            python3 scripts/make-skeleton-apk.py public/releases
+            python3 scripts/seal_apk.py --apk public/releases/neuro-spectra-v34.0.0.apk \
+              --source skeleton --allow-skeleton --tag "${{ github.ref_name }}"
+          else
+            python3 scripts/seal_apk.py --apk "android/$APK" --source actions --tag "${{ github.ref_name }}"
+          fi
+
+      - name: Record provenance in the job summary
+        run: |
+          {
+            echo "### NEURO-SPECTRA Android artifact"
+            echo ""
+            echo "| field | value |"
+            echo "|---|---|"
+            echo "| source | \`${{ steps.build.outputs.source }}\` |"
+            echo "| sha256 | \`${{ steps.seal.outputs.sha }}\` |"
+            echo "| bytes | ${{ steps.seal.outputs.size }} |"
+            echo "| tag | \`${{ github.ref_name }}\` |"
+            echo ""
+            echo '```json'
+            cat public/releases/apk-integrity.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neuro-spectra-apk
+          path: |
+            public/releases/neuro-spectra-v34.0.0.apk
+            public/releases/apk-integrity.json
+          retention-days: 90
+
+  publish:
+    name: Publish the release
+    needs: [verify, apk]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: neuro-spectra-apk
+          path: public/releases
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+
+      - name: Publish the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: NEURO-SPECTRA ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            ## NEURO-SPECTRA ${{ github.ref_name }} / v34.0.0-polyglot
+
+            Clinical neurology workstation — WebGL2 quantitative pupillometry,
+            3D IMU canalith repositioning, stroke/ dysarthria triage, migraine
+            CSD/CGRP RK4, ITU-R BT.1702 epilepsy flash scanner and the neurology
+            quote auditor.
+
+            ### Android artifact
+
+            | field | value |
+            |---|---|
+            | provenance | `${{ needs.apk.outputs.source }}` |
+            | SHA-256 | `${{ needs.apk.outputs.sha }}` |
+            | size | `${{ needs.apk.outputs.size }} bytes` |
+            | package | `com.neurospectra.clinical` |
+
+            Verify the download before installing:
+
+            ```bash
+            sha256sum neuro-spectra-v34.0.0.apk
+            # expected: ${{ needs.apk.outputs.sha }}
+            ```
+
+            The same two files are served at `/releases/` by the Vercel
+            deployment, where the in-app **Download .APK** button reads
+            `apk-integrity.json` and shows the digest check next to the button.
+          files: |
+            public/releases/neuro-spectra-v34.0.0.apk
+            public/releases/apk-integrity.json

@@ -1,0 +1,14 @@
+{
+  "name": "NEURO-SPECTRA · Clinical Neurology Workstation",
+  "short_name": "NEURO-SPECTRA",
+  "description": "WebGL2 quantitative pupillometry, 3D IMU canalith repositioning, stroke triage, migraine CSD/CGRP RK4 and ITU-R BT.1702 flash auditing.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#060b16",
+  "theme_color": "#060b16",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ],
+  "categories": ["medical", "productivity", "education"]
+}
