@@ -7,6 +7,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useNeuroStore, closeModal, toast } from '../composables/useNeuroStore.js'
 import { exportClinicalBundle, vaultStats, requestPersistentStorage } from '../db/indexedDbNeuroVault.js'
+import { formatClinicalSummary } from '../utils/clinicalSummary.js'
 
 defineEmits(['close'])
 const store = useNeuroStore()
@@ -14,6 +15,7 @@ const state = store.state
 const stats = ref(null)
 const bundlePreview = ref('')
 const busy = ref(false)
+const copyStatus = ref('')
 
 const patient = ref({ name: '', mrn: '', age: '', clinician: '', site: '' })
 
@@ -73,6 +75,21 @@ async function exportJson() {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 3000)
   toast('Clinical bundle exported (JSON)', 'ok')
+}
+
+async function copySummary() {
+  const summary = formatClinicalSummary(patient.value, report.value, verdict.value)
+  try {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+      throw new Error('Clipboard API unavailable')
+    }
+    await navigator.clipboard.writeText(summary)
+    copyStatus.value = 'Clinical summary copied to clipboard.'
+    toast('Clinical summary copied', 'ok')
+  } catch {
+    copyStatus.value = 'Clipboard unavailable — use Export JSON instead.'
+    toast('Clipboard unavailable; use Export JSON', 'warn')
+  }
 }
 
 async function preview() {
@@ -201,11 +218,13 @@ onMounted(async () => {
           <summary class="eyebrow" style="cursor: pointer">JSON bundle preview</summary>
           <pre class="bundle mono">{{ bundlePreview }}</pre>
         </details>
+        <p v-if="copyStatus" class="tiny no-print" role="status">{{ copyStatus }}</p>
       </div>
 
       <div class="modal-foot no-print">
         <button class="btn btn-sm" :disabled="busy" @click="preview">{{ busy ? 'Building…' : 'Preview JSON bundle' }}</button>
         <div class="row gap-2">
+          <button class="btn btn-sm" @click="copySummary">Copy summary</button>
           <button class="btn btn-sm" :disabled="busy" @click="exportJson">Export JSON</button>
           <button class="btn btn-sm btn-primary" @click="printSheet">Print physician sheet</button>
         </div>
